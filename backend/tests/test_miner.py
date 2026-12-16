@@ -125,12 +125,12 @@ class TestJobScraper(unittest.TestCase):
 
     def test_scrape_job_page_extracts_all_fields(self):
         self.mock_driver.find_element.side_effect = [
-            _el('Software Engineer'),           # h3 — job title
-            _el(''),                            # a[href*="/companies/"] span (text via JS)
-            _el('Full-time'),                   # span.rounded-lg — employment type
-            _el('Job Description\nWe need a developer.'),  # //h4[...]/../..
+            _el('Software Engineer'),           # h1 — job title
+            _el(''),                            # company link (text via JS)
+            _el(''),                            # employment badge (text via JS)
+            _el('We need a developer.'),        # div.pasted-prose
         ]
-        self.mock_driver.execute_script.return_value = 'Acme Corp'
+        self.mock_driver.execute_script.side_effect = ['Acme Corp', 'Full-time']
         self.mock_driver.find_elements.return_value = [
             _el('Moka'),
             _el('Not disclosed'),
@@ -162,11 +162,10 @@ class TestJobScraper(unittest.TestCase):
 
     def test_scrape_job_page_falls_back_to_unknown_company(self):
         self.mock_driver.find_element.side_effect = [
-            _el('Some Job'),           # h3
-            NoSuchElementException(),  # company span missing
+            _el('Some Job'),           # h1
+            NoSuchElementException(),  # company link missing
             NoSuchElementException(),  # employment badge
-            NoSuchElementException(),  # description xpath
-            NoSuchElementException(),  # description fallback
+            NoSuchElementException(),  # description
         ]
         self.mock_driver.find_elements.return_value = []
 
