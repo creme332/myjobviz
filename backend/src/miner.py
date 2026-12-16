@@ -149,35 +149,38 @@ class JobScraper:
         jobObj.url = url
 
         self.driver.get(url)
-        self._wait_for('h3')
+        self._wait_for('h1')
 
         # job title
         try:
             jobObj.job_title = self.driver.find_element(
-                By.CSS_SELECTOR, 'h3').text.strip()
+                By.CSS_SELECTOR, 'h1').text.strip()
         except NoSuchElementException:
-            log.error('Job title (h3) not found: %s', url)
+            log.error('Job title (h1) not found: %s', url)
 
         # company name (.text returns empty for off-screen elements in headless)
         try:
             el = self.driver.find_element(
-                By.CSS_SELECTOR, 'a[href*="/companies/"] span')
+                By.CSS_SELECTOR, 'h1 + p a[href*="/companies/"]')
             jobObj.company = self.driver.execute_script(
                 'return arguments[0].textContent', el).strip()
         except NoSuchElementException:
             log.warning('Company name not found, defaulting to "Unknown": %s', url)
             jobObj.company = 'Unknown'
 
-        # employment type badge
+        # employment type badge (first pill above the title, e.g. "Full-time")
         try:
-            jobObj.employment_type = self.driver.find_element(
-                By.CSS_SELECTOR, 'span.rounded-lg').text.strip()
+            el = self.driver.find_element(
+                By.CSS_SELECTOR, 'span.rounded-full.uppercase')
+            jobObj.employment_type = self.driver.execute_script(
+                'return arguments[0].textContent', el).strip()
         except NoSuchElementException:
             log.warning('Employment type badge not found: %s', url)
 
-        # metadata grid: location, salary, date posted, closing date (in order)
+        # metadata list below the title: location, salary, date posted,
+        # closing date (in order)
         meta_items = self.driver.find_elements(
-            By.CSS_SELECTOR, 'ul.grid.grid-cols-2 > li')
+            By.XPATH, '//h1/following::ul[1]/li')
         if len(meta_items) >= 1:
             jobObj.location = meta_items[0].text.strip()
         if len(meta_items) >= 2:
@@ -193,19 +196,14 @@ class JobScraper:
             if jobObj.closing_date is None:
                 log.warning('Could not parse closing_date %r: %s', raw, url)
         if len(meta_items) == 0:
-            log.warning('Metadata grid missing entirely: %s', url)
+            log.warning('Metadata list missing entirely: %s', url)
 
-        # job description — container starts with a "Job Description" heading
+        # job description body
         try:
-            desc_container = self.driver.find_element(
-                By.XPATH, '//h4[contains(., "Job Description")]/..')
-            jobObj.job_details = desc_container.text.strip()
+            jobObj.job_details = self.driver.find_element(
+                By.CSS_SELECTOR, 'div.pasted-prose').text.strip()
         except NoSuchElementException:
-            try:
-                jobObj.job_details = self.driver.find_element(
-                    By.CSS_SELECTOR, 'div.py-5').text.strip()
-            except NoSuchElementException:
-                log.warning('Job description not found: %s', url)
+            log.warning('Job description not found: %s', url)
 
         log.debug('Scraped: title=%r company=%r location=%r',
                   jobObj.job_title, jobObj.company, jobObj.location)
@@ -238,7 +236,12 @@ class JobScraper:
         log.info('Scraping %d job pages', len(job_urls))
         with logging_redirect_tqdm():
             for url in tqdm(job_urls):
-                jobObj = self.scrape_job_page(url)
+                try:
+                    jobObj = self.scrape_job_page(url)
+                except TimeoutException:
+                    # skip (and retry next run) instead of aborting the whole scrape
+                    log.error('Timed out loading job page, skipping: %s', url)
+                    continue
                 self.new_jobs.append(jobObj)
                 self.scraped_urls.add(url)
 
