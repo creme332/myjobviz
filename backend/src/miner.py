@@ -103,6 +103,8 @@ class JobScraper:
         job_pattern = re.compile(r'/job/\d+')
         seen: set[str] = set()
         scroll_count = 0
+        stalls = 0
+        max_stalls = 3  # retries before trusting that the listing has ended
 
         while True:
             prev_count = len(seen)
@@ -115,10 +117,19 @@ class JobScraper:
 
             log.debug('Scroll %d: %d unique job URLs in DOM', scroll_count, len(seen))
 
-            # no new jobs loaded since last scroll — we've reached the end
+            # no new jobs loaded since last scroll. On slow runners the first
+            # scrolls can fire before the page hydrates, so retry a few times
+            # (jiggling the scroll position) before concluding it's the end
             if len(seen) == prev_count:
-                log.info('No new URLs after scroll %d — end of listing reached', scroll_count)
-                break
+                stalls += 1
+                if stalls >= max_stalls:
+                    log.info('No new URLs after scroll %d — end of listing reached', scroll_count)
+                    break
+                log.warning('Scroll %d loaded nothing new (retry %d/%d)',
+                            scroll_count, stalls, max_stalls - 1)
+                self.driver.execute_script('window.scrollTo(0, 0)')
+            else:
+                stalls = 0
 
             new_urls = [u for u in seen if u not in self.scraped_urls]
             if self.limit != -1 and len(new_urls) >= self.limit:
